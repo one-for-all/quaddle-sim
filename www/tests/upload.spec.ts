@@ -165,11 +165,13 @@ test("the built-in project shows its nested .ino files and still compiles", asyn
   await expect(page.locator("#serialMonitor")).toContainText("Hello Quaddle!", { timeout: 30_000 });
 });
 
-// Off localhost the page compiles on the hosted service: the built site,
-// served under each host, records where Compile posts to
-for (const host of ["quaddle-sim-staging.pages.dev", "quaddle-sim.petoi.com"]) {
-  const service = "esp32-compile-api-v2-0-12-452188812531.us-central1.run.app";
-  test(`${host} compiles on the hosted service`, async ({ page }) => {
+// Which compile service the page uses depends on where it is served from: the
+// built site, served under each host, records where Compile posts to
+for (const [host, service] of [
+  ["quaddle-sim-staging.pages.dev", "esp32-compile-api-v2-0-12-staging-452188812531.us-central1.run.app"],
+  ["quaddle-sim.petoi.com", "esp32-compile-api-v2-0-12-452188812531.us-central1.run.app"],
+]) {
+  test(`${host} compiles on ${service.split("-452")[0]}`, async ({ page }) => {
     const docs = path.resolve(__dirname, "../../docs");
     await page.route(`https://${host}/**`, async (route) => {
       const file = new URL(route.request().url()).pathname.replace(/\/$/, "/index.html");

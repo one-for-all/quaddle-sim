@@ -15,6 +15,10 @@
 # directory docs, production branch staging. Production stays on GitHub Pages,
 # which serves main:/docs.
 #
+# The staging site compiles sketches on the staging compile service
+# (esp32-compiler's `build.sh --staging`), production on the production one;
+# see compileServiceUrl in www/src/index.ts.
+#
 # The build also compiles the simulator's wasm from the checkouts next to this
 # one (gorilla-physics, esp32rs, gibbon-electronics) and the page from
 # chimpanzee-ui's dist/ (`npx tsc` there), as they are on disk.

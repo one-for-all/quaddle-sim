@@ -49,14 +49,23 @@ setupUpload();
 setupDownload("quaddle_project.zip");
 setupProjectDialog();
 
-// Served from localhost → use the local compile API container on :8091;
-// otherwise fall back to chimpanzee-ui's default hosted Cloud Run service
-const isLocalhost = ["localhost", "127.0.0.1", "[::1]"].includes(
-  location.hostname,
-);
+// The compile service, by where the page is served from: localhost uses the
+// local compile API container on :8091, the staging site the staging service
+// (esp32-compiler's `build.sh --staging`), and anything else chimpanzee-ui's
+// default, the production service
+const STAGING_HOST = "quaddle-sim-staging.pages.dev";
+function compileServiceUrl(hostname: string): string | undefined {
+  if (["localhost", "127.0.0.1", "[::1]"].includes(hostname)) {
+    return "http://localhost:8091";
+  }
+  if (hostname === STAGING_HOST) {
+    return "https://esp32-compile-api-v2-0-12-staging-452188812531.us-central1.run.app";
+  }
+  return undefined;
+}
 
 setupCompile({
-  apiBaseUrl: isLocalhost ? "http://localhost:8091" : undefined,
+  apiBaseUrl: compileServiceUrl(location.hostname),
   fqbn: "esp32:esp32:esp32s3",
   // A compile can finish before the simulator has loaded; run it once it has
   onCompiled: async (inoBinBytes, symbolsText) => {
