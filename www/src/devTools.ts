@@ -1,4 +1,3 @@
-import { quaddleLayOnSide } from "quaddle-sim";
 import { getSimulator } from "./sim";
 
 // Buttons for testing the robot in situations that are slow to set up by
@@ -16,9 +15,12 @@ export function setupDevTools() {
     const button = document.createElement("button");
     button.className = "movement-button";
     button.textContent = label;
-    button.addEventListener("click", () => {
+    // Imported on click: a static import of the wasm would hold up index.ts
+    // (see sim.ts)
+    button.addEventListener("click", async () => {
       const hybrid = getSimulator()?.hybrid;
       if (hybrid) {
+        const { quaddleLayOnSide } = await import("quaddle-sim");
         quaddleLayOnSide(hybrid, left);
       }
     });

@@ -32,3 +32,7 @@ www/src/assets/symbols.txt
 
 # local reference copies (old firmware builds etc.), see reference/*/README.md
 /reference
+
+# Playwright output
+www/test-results/
+www/playwright-report/

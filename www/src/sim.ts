@@ -1,14 +1,30 @@
-import { createQuaddle, InterfaceHybrid } from "quaddle-sim";
-import { Simulator } from "gorilla-physics-ui";
+// The physics engine and the robot are wasm (~8 MB), so they are imported
+// only here, and dynamically, in initSimulator. A static import makes this
+// module wait for the wasm, and with it every module that imports this one --
+// index.ts, which wires the page's buttons -- so the buttons were on screen
+// and did nothing until the download finished. Nothing else may import
+// quaddle-sim or gorilla-physics-ui other than as types or dynamically.
+import type { InterfaceHybrid } from "quaddle-sim";
+import type { Simulator } from "gorilla-physics-ui";
+import type { SimulatorHybrid } from "chimpanzee-ui";
 
 let _simulator: Simulator | null = null;
+let setReady!: (sim: Simulator) => void;
+// Resolves once the simulator has loaded: a compile can finish before it has
+export const simulatorReady = new Promise<Simulator>(
+  (resolve) => (setReady = resolve),
+);
+let powerOnPose: () => Float64Array | number[] = () => [];
 
 export const cameraPosition = {
   eye: { x: 0.0, y: -0.75, z: 0.2 },
   target: { x: 0.0, y: -0.15, z: 0.0 },
 };
 
-export function initSimulator() {
+export async function initSimulator() {
+  const [{ createQuaddle, quaddlePowerOnPose }, { Simulator }] =
+    await Promise.all([import("quaddle-sim"), import("gorilla-physics-ui")]);
+  powerOnPose = quaddlePowerOnPose;
   let interfaceSimulator = null;
   let showGrid = true;
   let simulator = new Simulator(interfaceSimulator, showGrid);
@@ -105,6 +121,18 @@ function showRealtimeRate(simulator: Simulator, hybrid: InterfaceHybrid) {
 
 function setSimulator(sim: Simulator) {
   _simulator = sim;
+  setReady(sim);
+  // A test hook, used by nothing on the page: the end-to-end tests (www/tests)
+  // read the robot's joint angles through it, to see a sketch move the legs
+  (window as any).quaddleTestSimulator = sim;
+}
+
+// Same pose the robot spawns in, see power_on_joint_qs in builder.rs
+export function setPowerOnPose(hybrid: SimulatorHybrid) {
+  const pose = powerOnPose();
+  for (let i = 0; i < pose.length; i += 2) {
+    hybrid.set_joint_q?.(pose[i], pose[i + 1]);
+  }
 }
 
 export function getSimulator(): Simulator | null {

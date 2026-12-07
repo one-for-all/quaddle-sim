@@ -28,6 +28,14 @@
                 font-family:
                     -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             }
+            /* Project buttons wait while an uploaded folder loads (chimpanzee-ui's upload.ts) */
+            button:disabled {
+                opacity: 0.5;
+                cursor: not-allowed;
+            }
+            body.project-loading {
+                cursor: progress;
+            }
         </style>
     </head>
     <body>
@@ -48,6 +56,15 @@
                 >
                     ☰
                 </button>
+                <button
+                    class="project-sidebar-button"
+                    id="uploadButton"
+                    title="Upload Project (choose a folder)"
+                >
+                    ⬆︎
+                </button>
+                <!-- What the upload button opens; setupUpload reads the folder -->
+                <input id="uploadInput" type="file" webkitdirectory multiple hidden />
                 <button
                     class="project-sidebar-button"
                     id="downloadButton"

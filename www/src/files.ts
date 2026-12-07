@@ -12,8 +12,8 @@ export function initProjectFiles() {
   const entries: Record<string, FileEntry> = {};
   filesContext
     .keys()
-    // Arduino only builds .ino files at the sketch root; skip nested ones (e.g. src/display_test.ino)
-    .filter((key) => !/^\.\/.+\/[^/]+\.ino$/i.test(key))
+    // Nested .ino files (e.g. src/display_test.ino) stay in the file view;
+    // compile leaves them out, as Arduino does (see sketchInoFiles)
     .sort((a, b) => {
       return a.localeCompare(b);
     })

@@ -1,9 +1,13 @@
 // Import shared CSS
 import "chimpanzee-ui/css";
 
-import { quaddlePowerOnPose } from "quaddle-sim";
-import { initSimulator } from "./sim";
-import { getSimulator, cameraPosition } from "./sim";
+import {
+  initSimulator,
+  getSimulator,
+  cameraPosition,
+  setPowerOnPose,
+  simulatorReady,
+} from "./sim";
 import { initProjectFiles } from "./files";
 import { setupDevTools } from "./devTools";
 import {
@@ -22,8 +26,8 @@ import {
   setupResetButton,
   setupModeToggleButton,
   setupProjectDialog,
+  setupUpload,
   isPhoneUA,
-  SimulatorHybrid,
 } from "chimpanzee-ui";
 
 if (isPhoneUA()) {
@@ -41,16 +45,9 @@ initProjectFiles();
 setupEditor();
 openFile(inoFileName());
 setupExplorerToggle();
+setupUpload();
 setupDownload("quaddle_project.zip");
 setupProjectDialog();
-
-// Same pose the robot spawns in, see power_on_joint_qs in builder.rs
-function setPowerOnPose(hybrid: SimulatorHybrid) {
-  const pose = quaddlePowerOnPose();
-  for (let i = 0; i < pose.length; i += 2) {
-    hybrid.set_joint_q(pose[i], pose[i + 1]);
-  }
-}
 
 // Served from localhost → use the local compile API container on :8091;
 // otherwise fall back to chimpanzee-ui's default hosted Cloud Run service
@@ -61,21 +58,17 @@ const isLocalhost = ["localhost", "127.0.0.1", "[::1]"].includes(
 setupCompile({
   apiBaseUrl: isLocalhost ? "http://localhost:8091" : undefined,
   fqbn: "esp32:esp32:esp32s3",
-  onCompiled: (inoBinBytes, symbolsText) => {
-    const hybrid = getSimulator()?.hybrid;
-    if (hybrid) {
-      hybrid.reset();
-      setPowerOnPose(hybrid);
-
-      // No-op until QuaddleESP32S3Controller implements reboot_esp32
-      hybrid.reboot_esp32_controller(0, inoBinBytes, symbolsText);
-    }
+  // A compile can finish before the simulator has loaded; run it once it has
+  onCompiled: async (inoBinBytes, symbolsText) => {
+    const hybrid = (await simulatorReady).hybrid;
+    hybrid.reset();
+    setPowerOnPose(hybrid);
+    hybrid.reboot_esp32_controller(0, inoBinBytes, symbolsText);
   },
 });
 
 // reset() zeroes every joint, so put the robot back in the power-on pose it
-// spawned in; the controller reboot is a no-op until
-// QuaddleESP32S3Controller implements reboot
+// spawned in, and reboot the firmware
 setupResetButton(
   { getSimulator },
   (hybrid) => {
