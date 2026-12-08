@@ -257,9 +257,13 @@ impl ArticulatedController for QuaddleESP32S3Controller {
             // Ahead of the instructions, so a byte typed at the board is there
             // to be read by the ones about to run. One per sample is far faster
             // than any baud rate, and leaves the sketch a microsecond between
-            // bytes.
-            if let Some(char) = self.uart_payload.pop_front() {
-                self.esp32s3.feed_uart(char);
+            // bytes. Held until the sketch's serial driver is up: a command
+            // sent while the board boots -- or reboots, after Reset -- had
+            // nowhere to go, and feeding it panicked the receiver.
+            if !self.uart_payload.is_empty() && self.esp32s3.console_ready() {
+                if let Some(char) = self.uart_payload.pop_front() {
+                    self.esp32s3.feed_uart(char);
+                }
             }
             for _ in 0..cycles_per_sample {
                 self.esp32s3.step(cycle_dt);
@@ -377,6 +381,8 @@ impl ArticulatedController for QuaddleESP32S3Controller {
             servo.reset();
         }
         self.imu_track = None;
+        // A board that resets loses what was still on its way in
+        self.uart_payload.clear();
     }
 
     fn reboot(&mut self, _code: &str) {
@@ -385,6 +391,8 @@ impl ArticulatedController for QuaddleESP32S3Controller {
             servo.reset();
         }
         self.imu_track = None;
+        // A board that resets loses what was still on its way in
+        self.uart_payload.clear();
     }
 
     /// Return the content in UART

@@ -292,3 +292,40 @@ test("the built-in firmware boots and a skill moves the legs", async ({ page }) 
     )
     .toBeGreaterThan((15 * Math.PI) / 180);
 });
+
+// A command sent while the firmware boots -- here, a motion button straight
+// before Reset, which reboots it -- used to be fed into UART0 before
+// Serial.begin, and the receiver's assertion panicked the wasm ("unreachable",
+// then "recursive use of an object" on every frame after). Now it waits for
+// the sketch's serial driver, and a reboot drops what was still queued.
+test("a motion button around Reset does not crash, and the rebooted firmware answers", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openSim(page);
+  await page.waitForFunction(() => (window as any).quaddleTestSimulator?.hybrid);
+  // Before the firmware is up, then around the reboot
+  await page.getByRole("button", { name: "Sit", exact: true }).click();
+  await page.locator("#resetButton").click();
+  await page.getByRole("button", { name: "Sit", exact: true }).click();
+  await page.locator("#resetButton").click();
+  await expect(page.locator("#serialMonitor")).toContainText("Hello Quaddle!", { timeout: 30_000 });
+  await page.waitForTimeout(3_000);
+  expect(errors).toEqual([]);
+
+  const joints = () =>
+    page.evaluate(() =>
+      Array.from((window as any).quaddleTestSimulator.hybrid.joint_q() as Float32Array).slice(7),
+    );
+  const before = await joints();
+  await page.getByRole("button", { name: "Sit", exact: true }).click();
+  await expect
+    .poll(
+      async () => {
+        const now = await joints();
+        return Math.max(...now.map((q, i) => Math.abs(q - before[i])));
+      },
+      { timeout: 15_000, message: "no joint moved 15 degrees after Sit" },
+    )
+    .toBeGreaterThan((15 * Math.PI) / 180);
+  expect(errors).toEqual([]);
+});
