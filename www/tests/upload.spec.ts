@@ -89,23 +89,59 @@ async function upload(page: Page, dir: string) {
 async function expectRefused(page: Page, dir: string, message: RegExp) {
   const before = await tabNames(page);
   const dialog = page.waitForEvent("dialog");
-  await upload(page, dir);
+  // The alert can come inside the change event, which holds setInputFiles up
+  // until it is answered: start the upload, answer the alert, then await it
+  const uploaded = upload(page, dir);
   const alert = await dialog;
   expect(alert.message()).toMatch(message);
   await alert.accept();
+  await uploaded;
   expect(await tabNames(page)).toEqual(before);
 }
 
-test("Upload Project is the third sidebar button, before Download, and opens a folder picker", async ({ page }) => {
+test("Upload Project is the third sidebar button, before Download, and offers a folder or a .zip", async ({ page }) => {
   await openSim(page);
   const ids = await page
     .locator("#projectSidebar button")
     .evaluateAll((buttons) => buttons.map((b) => b.id));
-  expect(ids).toEqual(["projectDialogButton", "toggleExplorerButton", "uploadButton", "downloadButton"]);
-  const chooser = page.waitForEvent("filechooser");
+  expect(ids.slice(2, 4)).toEqual(["uploadButton", "downloadButton"]);
+
+  // The button opens a menu, beside it
+  const menu = page.locator("#uploadMenu");
+  await expect(menu).toBeHidden();
   await page.locator("#uploadButton").click();
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText(["Folder…", "Zip file…"]);
+  const button = (await page.locator("#uploadButton").boundingBox())!;
+  const box = (await menu.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(button.x + button.width);
+  expect(Math.abs(box.y - button.y)).toBeLessThan(2);
+
+  // Folder… opens a folder dialog
+  let chooser = page.waitForEvent("filechooser");
+  await page.locator("#uploadFolderOption").click();
   expect((await chooser).isMultiple()).toBe(true);
   await expect(page.locator("#uploadInput")).toHaveAttribute("webkitdirectory", "");
+  await expect(menu).toBeHidden();
+
+  // Zip file… opens a dialog for one .zip
+  await page.locator("#uploadButton").click();
+  chooser = page.waitForEvent("filechooser");
+  await page.locator("#uploadZipOption").click();
+  expect((await chooser).isMultiple()).toBe(false);
+  await expect(page.locator("#uploadZipInput")).toHaveAttribute("accept", /\.zip/);
+  await expect(menu).toBeHidden();
+
+  // The menu closes on Escape, on a click elsewhere, and on the button again
+  await page.locator("#uploadButton").click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await page.locator("#uploadButton").click();
+  await page.locator("#editor").click();
+  await expect(menu).toBeHidden();
+  await page.locator("#uploadButton").click();
+  await page.locator("#uploadButton").click();
+  await expect(menu).toBeHidden();
 });
 
 test("a folder that is not an Arduino sketch is refused", async ({ page }) => {
@@ -127,6 +163,52 @@ test("a folder that is not an Arduino sketch is refused", async ({ page }) => {
     makeFolder("TwoTop", { "a.ino": "", "b.ino": "", "src/c.ino": "" }),
     /2 \.ino files at its top \(a\.ino, b\.ino\).*named after the folder \(TwoTop\.ino\)/,
   );
+});
+
+// Cancel in Chrome's "Upload N files to this site?" confirmation, after a
+// folder is chosen, gives the page no files, as an empty folder does. Chrome
+// and the browsers built on it are let be: it is almost always a Cancel.
+test("in Chrome, a folder dialog that gives no files leaves the project alone without an alert", async ({ page }) => {
+  await openSim(page);
+  const before = await tabNames(page);
+  const editorText = page.locator("#editor .view-lines");
+  const edit = "keepThisEditAfterCancel";
+  await editorText.click();
+  await page.keyboard.insertText(edit);
+  await expect(editorText).toContainText(edit);
+
+  const alerts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    alerts.push(dialog.message());
+    await dialog.dismiss();
+  });
+  await page.locator("#uploadInput").dispatchEvent("change");
+
+  expect(alerts).toEqual([]);
+  expect(await tabNames(page)).toEqual(before);
+  await expect(editorText).toContainText(edit);
+
+  const dir = makeFolder("RetryBot", { "RetryBot.ino": "void setup() {}\nvoid loop() {}\n" });
+  await page.locator("#uploadButton").click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("#uploadFolderOption").click();
+  await (await chooser).setFiles(dir);
+  await expect(page.locator("#fileTabScroll .file-tab.active")).toHaveText(/RetryBot\.ino$/);
+  expect(alerts).toEqual([]);
+});
+
+// Safari and DuckDuckGo for Mac have no upload confirmation to cancel, so no
+// files there is an empty folder or, in some Safari versions, a file chosen in
+// the folder dialog: the project is left as it was, with a word on what to do.
+test("elsewhere, a folder dialog that gives no files leaves the project and says why", async ({ page }) => {
+  // Only Chrome and the browsers built on it have navigator.userAgentData
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData;
+  });
+  const empty = path.join(tmp, "EmptyBot");
+  fs.mkdirSync(empty);
+  await openSim(page);
+  await expectRefused(page, empty, /gave the page no files, so the project is unchanged.*drag the folder onto this page/s);
 });
 
 test("an uploaded folder replaces the project, compiles and runs", async ({ page }) => {
